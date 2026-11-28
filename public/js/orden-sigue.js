@@ -4,6 +4,7 @@
 // botones llevan a la sección o al repuesto donde están las acciones reales, con sus permisos y validaciones.
 import { esc, chipSituacion, fecha, pesos, toast, telLlamada, telWhatsApp } from './ui.js?v=0.1.0';
 import { ic } from './diseno.js?v=0.1.0';
+import { requisitosEntrega } from './entrega-guiada.js?v=0.1.0';
 
 // Cliente y contacto en el marco de la orden: llamar y WhatsApp usan el teléfono cargado y se abren solo cuando la
 // persona toca el enlace (WhatsApp abre la conversación sin texto: no envía nada). Sin teléfono, se dice claramente.
@@ -62,12 +63,20 @@ const detalleEspera = (r) => r.etapa === 'falta_pedir' ? 'Falta pedir' : `Pedido
 // Modelo de «Qué sigue»: texto, acción que lleva al lugar real, otras acciones posibles y lo que espera repuesto.
 // Cuando hay varias acciones posibles, el orden es una sugerencia y se dice así: el taller decide.
 export function queSigue(v, app) {
-  if (cerrada(v)) return null;
+  const dinero = app.puede('ver.dinero');
+  if (v.anulada_at) return null;
+  // Entregado con saldo: lo que sigue es cobrarlo. Entregar no canceló la deuda; sin saldo, la orden ya terminó.
+  if (v.entregada_at) {
+    const t = v.totales;
+    if (!dinero || !t || t.saldo <= 0) return null;
+    return { sit: { clave: 'entregada', texto: 'Entregado · con saldo' }, chip: 'warn', icono: 'hourglass_top', texto: 'Entregado con saldo pendiente', extra: '', acordado: v.entrega_nota || '',
+      plata: { lbl: 'Sigue pendiente', falta: t.saldo, cobrado: t.cobrado, liquidado: t.liquidado }, accion: app.puede('caja.registrar') ? { texto: 'Registrar cobro', entrega: 'cobro', icono: 'payments' } : null,
+      tambien: [], espera: [], sugerido: false, resultado: '' };
+  }
   const s = v.situacion;
   const m = { sit: s, icono: IC_SIT[s.clave] || 'info', texto: s.paso, extra: '', accion: null, tambien: [], espera: [], sugerido: false, resultado: '' };
   const ir = (texto, sec, ancla = '') => ({ texto, sec, ancla });
   const control = v.controles.find((c) => c.vigente);
-  const dinero = app.puede('ver.dinero');
   if (s.clave === 'revision') m.accion = ir('Ir a la revisión', 'revision');
   else if (s.clave === 'presupuesto') m.accion = ir('Ir al presupuesto', 'presupuesto');
   else if (s.clave === 'autorizacion') {
@@ -108,31 +117,54 @@ export function queSigue(v, app) {
     if (!app.puede('control.registrar')) m.extra = 'El resultado lo comprueba el mecánico asignado o el dueño.';
   } else if (s.clave === 'controlada') m.accion = ir('Ir a la entrega', 'control', 'entrega');
   else if (s.clave === 'lista') {
-    const sinLiquidar = (v.presupuesto?.lineas || []).some((l) => l.estado === 'vigente' && resp(l) === 'autoriza' && l.realizado_at && l.importe > 0 && !l.cargo_id);
-    const saldo = v.totales?.saldo || 0;
-    if (sinLiquidar && dinero) m.accion = ir('Ir a Dinero', 'cobros');
+    // Entrega guiada (propuesta B): «Preparar entrega» abre el recorrido; el cobro también se puede registrar solo,
+    // sin iniciar una entrega. Lo que falta para entregar lo exige el servidor; acá solo se presenta.
+    const r = requisitosEntrega(v, app);
+    const t = v.totales, saldo = dinero && t ? t.saldo : 0;
+    if (r.sinLiquidar && dinero) { m.accion = ir('Ir a Dinero', 'cobros'); m.extra = 'Antes de entregar se liquida lo realizado.'; }
+    else if (r.sinLiquidar) m.extra = 'Antes de entregar, recepción o el dueño liquidan lo realizado.';
     else if (app.puede('visita.entregar')) {
-      // Con saldo, el texto dice primero cobrar: el botón principal sigue ese mismo orden y la entrega queda al lado.
-      if (saldo > 0 && dinero) m.texto = `Queda un saldo de ${pesos(saldo)}. Cobrarlo y registrar la entrega cuando el cliente lo retire.`;
-      if (saldo > 0 && app.puede('caja.registrar')) {
-        m.accion = ir('Registrar cobro', 'cobros');
-        m.tambien = [{ texto: 'Ir a la entrega', sec: 'control', ancla: 'entrega' }];
-      } else {
-        m.accion = ir('Ir a la entrega', 'control', 'entrega');
-        if (saldo > 0 && !/saldo/.test(m.texto)) m.extra = 'Queda saldo: el cobro se registra aparte.';
-      }
-    } else m.accion = ir('Ver la entrega', 'control', 'entrega');
+      m.texto = 'Listo para entregar';
+      m.extra = saldo > 0 ? 'Cuando llegue el cliente, resolvés el saldo y registrás la entrega.' : dinero ? 'No tiene saldo pendiente: la entrega es un solo paso.' : 'La entrega es un solo paso.';
+      m.accion = { texto: 'Preparar entrega', entrega: 'entrega', icono: 'key' };
+      m.sub = saldo > 0 ? 'Dos pasos: saldo y entrega' : 'Un paso: confirmás la entrega';
+      if (saldo > 0 && app.puede('caja.registrar')) m.secundaria = { texto: 'Registrar cobro', entrega: 'cobro', icono: 'payments', detalle: 'Sin entregar' };
+    } else {
+      m.texto = 'Listo para retirar';
+      m.extra = dinero ? '' : s.paso;
+      m.restr = 'Tu perfil no registra entregas. La registran recepción o el dueño.';
+    }
+    if (dinero && t && t.liquidado) m.plata = { lbl: 'Falta cobrar', falta: saldo, cobrado: t.cobrado, liquidado: t.liquidado, aFavor: t.aFavor };
+    if (!dinero) m.sinDinero = true;
   }
   if (control && control.resultado !== 'resuelto' && ['controlada', 'lista'].includes(s.clave)) m.resultado = `Resultado: ${RESULTADO_TXT[control.resultado]}`;
   return m;
 }
 
-const botonIr = (d, cls) => `<button type="button" class="${cls}" data-ir-sec="${esc(d.sec)}" data-ir-ancla="${esc(d.ancla || '')}">`;
+// Un destino de la orden (data-ir-sec) o el recorrido de entrega/cobro (data-entrega).
+const botonIr = (d, cls) => d.entrega ? `<button type="button" class="${cls}" data-entrega="${esc(d.entrega)}">` : `<button type="button" class="${cls}" data-ir-sec="${esc(d.sec)}" data-ir-ancla="${esc(d.ancla || '')}">`;
+// Tarjeta de saldo de la propuesta B: cuánto falta, con lo cobrado y lo liquidado que lo explican. Datos del servidor.
+function plata(p) {
+  if (p.falta <= 0) return `<p class="qs-pagado num">${ic('check')}${p.aFavor ? `A favor del cliente · ${esc(pesos(p.aFavor))}` : `Pagado completo · ${esc(pesos(p.liquidado))}`}</p>`;
+  const pct = Math.max(0, Math.min(100, Math.round(p.cobrado / p.liquidado * 100)));
+  return `<div class="qs-plata"><p class="qs-plata-l"><span aria-hidden="true">${ic('hourglass_top')}</span>${esc(p.lbl)}</p>
+    <strong class="num">${esc(pesos(p.falta))}</strong>
+    <div class="qs-plata-b" role="img" aria-label="Cobrado ${pct}% de lo liquidado"><i style="width:${pct}%"></i></div>
+    <p class="qs-plata-d"><span><small>Cobrado</small><b class="num">${esc(pesos(p.cobrado))}</b></span><span><small>Total liquidado</small><b class="num">${esc(pesos(p.liquidado))}</b></span></p></div>`;
+}
 // Cuerpo compartido por la tarjeta y la cápsula abierta.
 function cuerpo(m) {
-  return `<p class="qs-texto">${esc(m.texto)}${m.extra ? ` <span>${esc(m.extra)}</span>` : ''}</p>
+  const cta = m.accion?.entrega;
+  return `<p class="qs-texto${cta || m.plata ? ' qs-titulo' : ''}">${esc(m.texto)}${m.extra ? ` <span>${esc(m.extra)}</span>` : ''}</p>
+    ${m.acordado ? `<p class="qs-acordado">Acordado: «${esc(m.acordado)}»</p>` : ''}
+    ${m.plata ? plata(m.plata) : ''}
+    ${m.sinDinero ? '<p class="qs-nota">Los importes y los cobros los ven recepción o el dueño.</p>' : ''}
+    ${m.restr ? `<p class="qs-restr">${ic('lock')}${esc(m.restr)}</p>` : ''}
     ${m.resultado ? `<p class="qs-res">${ic('warning')}${esc(m.resultado)}</p>` : ''}
-    ${m.accion ? `${botonIr(m.accion, 'btn btn-primario btn-full qs-ir')}${esc(m.accion.texto)}</button>` : ''}
+    ${cta ? `<div class="qs-cta">${botonIr(m.accion, 'qs-ppal')}<span class="qs-ppal-t">${m.accion.icono ? ic(m.accion.icono) : ''}${esc(m.accion.texto)}</span><span class="qs-ppal-f" aria-hidden="true">${ic('arrow_forward')}</span></button>
+      ${m.sub ? `<p class="qs-sub">${esc(m.sub)}</p>` : ''}
+      ${m.secundaria ? `${botonIr(m.secundaria, 'qs-sec')}${ic(m.secundaria.icono)}<span>${esc(m.secundaria.texto)}</span>${m.secundaria.detalle ? `<small>${esc(m.secundaria.detalle)}</small>` : ''}</button>` : ''}</div>`
+      : m.accion ? `${botonIr(m.accion, 'btn btn-primario btn-full qs-ir')}${esc(m.accion.texto)}</button>` : ''}
     ${m.tambien.length ? `<div class="qs-grupo"><h3>También disponible</h3><div class="qs-tambien">${m.tambien.map((a) => `${botonIr(a, 'qs-alt')}${ic('arrow_forward')}<span>${esc(a.texto)}</span></button>`).join('')}</div></div>` : ''}
     ${m.espera.length ? `<div class="qs-grupo"><h3>Esperando repuesto · no frena lo demás</h3><ul class="qs-espera">${m.espera.map((w) => `<li>${ic('lock')}<p><b>${esc(w.texto)}</b> · ${esc(w.detalle)}</p>${botonIr(w, 'btn btn-texto btn-chico')}Ver<span class="sr"> ${esc(w.texto)}</span></button></li>`).join('')}</ul></div>` : ''}
     ${m.sugerido ? '<p class="qs-sug">Orden sugerido: lo decide el taller.</p>' : ''}`;
@@ -141,7 +173,7 @@ function cuerpo(m) {
 export function tarjetaSigue(m) {
   if (!m) return '';
   return `<section class="qs" id="que-sigue" aria-labelledby="qs-t" tabindex="-1">
-    <div class="qs-cab"><span class="qs-ic" aria-hidden="true">${ic(m.icono)}</span><h2 id="qs-t">Qué sigue</h2>${chipSituacion(m.sit)}</div>
+    <div class="qs-cab"><span class="qs-ic" aria-hidden="true">${ic(m.icono)}</span><h2 id="qs-t">Qué sigue</h2>${m.chip ? `<span class="estado estado--ambar">${ic('hourglass_top')}${esc(m.sit.texto)}</span>` : chipSituacion(m.sit)}</div>
     ${cuerpo(m)}</section>`;
 }
 

@@ -105,8 +105,8 @@ test('Entrega: listo con saldo; recepción ve el cobro aparte y la entrega pide 
   assert.match(t, /Listo para retirar Sí/);
   assert.match(t, /Entregado Disponible ahora/);
   assert.match(t, new RegExp(`Con saldo .*Falta cobrar ${pesos(v.totales.saldo).replace('$', '\\$')}`));
-  assert.match(html, /name="conSaldo"/);
-  assert.match(t, /Entregar no lo marca pagado/);
+  assert.match(html, /data-entrega="entrega"/);
+  assert.match(t, /Dos pasos: el saldo/);
   const mec = texto(seccionControl(await visita(marcos, idOnix), appDe('mecanico', marcosId)).html);
   assert.match(mec, /La entrega la registran recepción o el dueño/);
   assert.match(mec, /Cobro: lo ven y registran recepción o el dueño/);
@@ -125,5 +125,5 @@ test('Entrega: sin liquidar con anticipo, liquidación pendiente y trabajo sin i
   const t0 = texto(seccionControl(cero, app).html);
   assert.match(t0, /Lo realizado no tiene importe: no hay nada que liquidar/);
   assert.doesNotMatch(t0, /Antes de entregar falta liquidar/);
-  assert.match(t0, /Registrar entrega/);
+  assert.match(t0, /Preparar entrega/);
 });

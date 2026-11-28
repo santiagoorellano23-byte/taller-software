@@ -915,11 +915,7 @@ export function seccionControl(v, app) {
       ${!cerrada(v) && v.lista_at && !app.puede('visita.entregar') ? '<p class="oe-nota">La entrega la registran recepción o el dueño.</p>' : ''}
       ${!cerrada(v) && v.lista_at && app.puede('visita.entregar') && sinLiquidar ? `<div class="oe-paso oe-falta">${ic('lock')}<p><b>Antes de entregar falta liquidar.</b> Hay trabajos realizados sin liquidar: en Dinero se fija el importe a cobrar.</p>${irDinero}</div>` : ''}
       ${!cerrada(v) && v.lista_at && app.puede('visita.entregar') && !sinLiquidar && bloqueoSaldo ? `<div class="oe-paso oe-falta">${ic('lock')}<p><b>Queda un saldo de ${pesos(saldo)}.</b> ${bloqueoSaldo}</p>${irDinero}</div>` : ''}
-      ${entregable ? `<div class="oe-paso"><form class="form" id="f-entrega" novalidate><h3>Registrar entrega</h3>
-          ${pendientesEntrega ? `<div class="oe-check">${casilla('pendientesInformados', `Le expliqué al cliente lo pendiente: <b>${[...postergados.map((l) => esc(l.descripcion)), vigente && vigente.resultado !== 'resuelto' ? esc(RES_TXT[vigente.resultado]).toLowerCase() : ''].filter(Boolean).join(', ')}</b>`)}</div>` : ''}
-          ${saldo > 0 ? `<div class="oe-check">${casilla('conSaldo', `Retira con saldo pendiente de <b>${pesos(saldo)}</b>. Entregar no lo marca pagado: el saldo sigue en la cuenta del cliente.`)}</div>` : ''}
-          ${campo({ nombre: 'nota', etiqueta: saldo > 0 ? 'Motivo y lo acordado sobre el saldo' : 'Nota de la entrega', tipo: 'textarea', requerido: saldo > 0, placeholder: saldo > 0 ? 'Ej.: cliente habitual, paga el viernes por transferencia' : '' })}
-          <button class="btn btn-primario btn-full" type="submit">${ic('check')}Registrar entrega</button></form></div>` : ''}
+      ${entregable ? `<div class="oe-paso"><button type="button" class="btn btn-primario btn-full" data-entrega="entrega">${ic('key')}Preparar entrega</button><p class="oe-ayuda centro">${saldo > 0 ? `Dos pasos: el saldo (${pesos(saldo)}) y la entrega.` : 'Un paso: confirmás la entrega.'}${pendientesEntrega ? ' Se pide confirmar que le explicaste lo pendiente.' : ''}</p></div>` : ''}
       ${v.entregada_at ? `${aviso(`<strong>Entregado</strong> ${esc(fechaHora(v.entregada_at))}.${v.entrega_saldo ? ` Retiró con saldo pendiente de <strong>${pesos(v.entrega_saldo)}</strong>.` : ''}${v.entrega_nota ? ' ' + esc(v.entrega_nota) : ''}`, v.entrega_saldo ? 'ambar' : 'verde', v.entrega_saldo ? 'dinero' : 'check')}
         ${app.puede('visita.recibir') ? `<p><a class="btn" href="#/recibir?vehiculo=${v.vehiculo.id}&relacionada=${v.id}">${icono('historial')}Vuelve por el mismo problema</a></p><p class="muted small">Crea una visita nueva vinculada a esta. No aplica garantía automáticamente.</p>` : ''}` : ''}
     </section>`,
@@ -937,8 +933,6 @@ export function seccionControl(v, app) {
       const fp = raiz.querySelector('#f-proximo');
       if (fp) alEnviar(fp, async (d) => { await post(`/api/visitas/${v.id}/proximo`, d); toast('Próximo service guardado. Aparece en Pendientes.'); app.recargar(); });
       raiz.querySelector('[data-lista]')?.addEventListener('click', (e) => accionEnCurso(e.currentTarget, app, () => post(`/api/visitas/${v.id}/lista`, {}), 'Listo para retirar. Sigue en Hoy hasta la entrega.'));
-      const fe = raiz.querySelector('#f-entrega');
-      if (fe) alEnviar(fe, async (d) => { await post(`/api/visitas/${v.id}/entrega`, d); toast('Entrega registrada. La visita queda en el historial.'); app.recargar(); });
     }
   };
 }

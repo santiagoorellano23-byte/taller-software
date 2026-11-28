@@ -7,7 +7,8 @@ import { get, post, put, claveDeEnvio } from '../api.js?v=0.1.0';
 import { esc, chipSituacion, cuando, fecha, km, pesos, campo, alEnviar, toast, confirmar, hayCambiosSinGuardar } from '../ui.js?v=0.1.0';
 import { seccionRevision, seccionPresupuesto, seccionTrabajo, seccionControl, seccionCobros, seccionArchivos } from './visita-partes.js?v=0.1.0';
 import { queSigue, tarjetaSigue, capsulaSigue, contactoCliente, enlazarSigue, enlazarIr, aplicarPendiente } from '../orden-sigue.js?v=0.1.0';
-import { resumenOrden } from '../orden-presentacion.js?v=0.1.0';
+import { resumenOrden, datosEntrega } from '../orden-presentacion.js?v=0.1.0';
+import { abrirEntrega, requisitosEntrega } from '../entrega-guiada.js?v=0.1.0';
 import { vistaEstadoIngreso } from '../estado-ingreso.js?v=0.1.0';
 import { ic, placa, logoMarca, cabecera, ETAPAS_ORDEN } from '../diseno.js?v=0.1.0';
 
@@ -17,7 +18,8 @@ const ETAPA = { revision: 1, presupuesto: 2, autorizacion: 2, repuesto: 3, traba
 // Sección abierta en «Toda la orden», por orden: se conserva al guardar y recargar la pantalla.
 const abiertas = new Map();
 
-const seccionNatural = (v, app) => ({ revision: 'revision', presupuesto: 'presupuesto', autorizacion: 'presupuesto', repuesto: 'trabajo', trabajo: 'trabajo', control: 'control', controlada: 'control', lista: /Liquidar/.test(v.situacion.paso) && app.puede('ver.dinero') ? 'cobros' : 'control' })[v.situacion.clave] || 'resumen';
+// Lista para retirar: la entrega se resuelve desde «Qué sigue»; «Ahora» muestra los datos de la orden (propuesta B).
+const seccionNatural = (v, app) => ({ revision: 'revision', presupuesto: 'presupuesto', autorizacion: 'presupuesto', repuesto: 'trabajo', trabajo: 'trabajo', control: 'control', controlada: 'control', lista: requisitosEntrega(v, app).sinLiquidar && app.puede('ver.dinero') ? 'cobros' : 'datos' })[v.situacion.clave] || 'resumen';
 
 function resumenDe(v, k, dinero) {
   const t = v.totales;
@@ -72,6 +74,7 @@ export default async function visita({ params, app }) {
   const parteDe = (sec) => {
     let p = null;
     if (sec === 'resumen') p = resumenOrden(v, app);
+    else if (sec === 'datos') p = datosEntrega(v, app);
     else if (sec === 'revision') p = seccionRevision(v, app);
     else if (sec === 'presupuesto') p = seccionPresupuesto(v, app, cat);
     else if (sec === 'trabajo' || sec === 'repuestos') p = seccionTrabajo(v, app, cat, articulos.filter((a) => a.activo), { soloRepuestos: sec === 'repuestos' });
@@ -95,7 +98,14 @@ export default async function visita({ params, app }) {
   const detalleAuto = [v.vehiculo.version_txt, v.vehiculo.anio].filter(Boolean).join(' · ');
   // «Qué sigue» ya dice el paso: el título solo aparece si la orden está cerrada o se pidió otra sección.
   const tituloAhora = cerrada ? (v.anulada_at ? 'Orden anulada' : 'Orden entregada') : ahora === natural ? '' : SECCIONES.find((s) => s[0] === ahora)[1];
-  const icAhora = cerrada ? (v.anulada_at ? 'block' : 'history') : SECCIONES.find((s) => s[0] === ahora)[2];
+  const icAhora = cerrada ? (v.anulada_at ? 'block' : 'history') : SECCIONES.find((s) => s[0] === ahora)?.[2] || 'info';
+
+  // «Preparar entrega» y «Registrar cobro» abren el recorrido guiado (en «Qué sigue», su cápsula y «Toda la orden»).
+  const enlazarEntrega = (cont) => cont.querySelectorAll('[data-entrega]').forEach((b) => b.addEventListener('click', () => {
+    if (hayCambiosSinGuardar()) { toast('Terminá o cancelá el formulario abierto antes de seguir.', { error: true }); return; }
+    b.closest('dialog')?.close();
+    abrirEntrega(v, app, { modo: b.dataset.entrega });
+  }));
 
   return {
     titulo: `${v.vehiculo.patente || 'Sin patente'} · Orden ${v.numero}`,
@@ -108,7 +118,7 @@ export default async function visita({ params, app }) {
         <ol class="pasos ${v.anulada_at ? 'anulada' : ''}" aria-label="${esc(etapaTxt)}">${ETAPAS_ORDEN.map((t, i) => { const cls = v.anulada_at ? 'x' : i < e ? 'h' : i === e ? 'a' : '';
           return `<li class="${cls}" ${i === e ? 'aria-current="step"' : ''}><span>${cls === 'h' ? ic('check') : ''}</span><small>${i === 2 ? '<span class="lg">Presupuesto</span><span class="ct">Presup.</span>' : t}</small></li>`; }).join('')}</ol>
         <p class="pasos-actual" aria-hidden="true">${esc(v.anulada_at ? 'Orden anulada' : v.entregada_at ? 'Entregado' : `${ETAPAS_ORDEN[e]} · etapa ${e + 1} de 5`)}</p>
-        <div class="t-chips">${v.anulada_at ? `<span class="chip err">${ic('block')}Anulada</span>` : chipSituacion(v.situacion)}${v.prioridad === 'alta' && !cerrada ? `<span class="chip err">${ic('priority_high')}Urgente</span>` : ''}${v.lista_at && !cerrada ? `<span class="chip">${ic('directions_car')}Entrega pendiente</span>` : ''}</div>
+        <div class="t-chips">${v.anulada_at ? `<span class="chip err">${ic('block')}Anulada</span>` : chipSituacion(v.situacion)}${v.prioridad === 'alta' && !cerrada ? `<span class="chip err">${ic('priority_high')}Urgente</span>` : ''}${v.lista_at && !cerrada ? `<span class="chip">${ic('key')}Entrega pendiente</span>` : ''}${v.entregada_at && v.totales?.saldo > 0 ? `<span class="chip warn">${ic('hourglass_top')}Con saldo</span>` : ''}</div>
         <div class="o-meta"><span class="o-meta-i">${ic('person')}${v.responsable ? esc(v.responsable) : '<span class="sindato">Sin responsable</span>'}</span><span class="o-meta-i">${ic('schedule')}${v.retiro_acordado ? (v.entregada_at ? 'Retiro acordado ' : 'Retiro ') + esc(cuando(v.retiro_acordado)) : '<span class="sindato">Retiro a confirmar</span>'}</span></div>
       </section>
     </div>
@@ -119,7 +129,7 @@ export default async function visita({ params, app }) {
         <div class="ahora-cuerpo"><div class="seccion-orden" data-seccion-cuerpo data-sec="${ahora}">${parteAhora ? parteAhora.html : ''}</div></div>
         ${!cerrada && app.puede('adjuntos.subir') ? `<button type="button" class="btn btn-texto" data-registrar>${ic('add')}Registrar otra cosa…</button>` : ''}
       </section>
-      ${dinero && ahora !== 'cobros' ? dineroTira(v.totales) : ''}
+      ${dinero && ahora !== 'cobros' && !sigue?.plata ? dineroTira(v.totales) : ''}
       <section class="acordeon" aria-labelledby="toda-t"><h2 id="toda-t">Toda la orden</h2>
         ${resto.map(([k, t, i]) => `<details class="ac-i" data-sec="${k}" ${k === abierta ? 'open' : ''}><summary><span class="li-ic">${ic(i)}</span><span class="li-t"><b>${t}</b><small>${esc(resumenDe(v, k, dinero))}</small></span>${ic('expand_more', 'giro')}</summary><div class="ac-c" data-cuerpo></div></details>`).join('')}
       </section>
@@ -137,6 +147,7 @@ export default async function visita({ params, app }) {
       parteAhora?.enlazar?.(raiz.querySelector('[data-seccion-cuerpo]'));
       enlazarIr(raiz, v, app);
       enlazarSigue(raiz);
+      enlazarEntrega(raiz);
       aplicarPendiente();
       // «Toda la orden»: una sección abierta por vez, armada al abrirla con su función real.
       const items = [...raiz.querySelectorAll('.ac-i')];
@@ -149,6 +160,7 @@ export default async function visita({ params, app }) {
         cuerpo.innerHTML = p ? p.html : '';
         p?.enlazar?.(cuerpo);
         enlazarIr(cuerpo, v, app);
+        enlazarEntrega(cuerpo);
       };
       items.forEach((det) => { det.addEventListener('toggle', () => abrir(det)); if (det.open) abrir(det); });
       raiz.querySelector('[data-registrar]')?.addEventListener('click', () => {

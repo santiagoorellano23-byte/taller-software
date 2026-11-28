@@ -35,14 +35,14 @@ async function lista(patente, importe = '10000') {
 test('Entrega bloqueada hasta liquidar; luego exige confirmar deuda o pagar', async () => {
   let v = await lista('REG001');
   assert.equal(v.totales.saldo, 0);
-  assert.ok(!pantalla(v).includes('id="f-entrega"'));
+  assert.ok(!pantalla(v).includes('data-entrega="entrega"'));
   const bloqueada = await c.pedir('POST', `/api/visitas/${v.id}/entrega`, { conSaldo: true, nota: 'No debe eludir la liquidacion' });
   assert.equal(bloqueada.estado, 400);
   assert.match(bloqueada.datos.error, /sin liquidar/);
   assert.equal((await c.get(`/api/visitas/${v.id}`)).visita.entregada_at, null);
   ({ visita: v } = await c.post(`/api/visitas/${v.id}/liquidar`, {}));
   assert.equal(v.totales.saldo, 1000000);
-  assert.ok(pantalla(v).includes('id="f-entrega"'));
+  assert.ok(pantalla(v).includes('data-entrega="entrega"'));
   assert.equal((await c.pedir('POST', `/api/visitas/${v.id}/entrega`, {})).estado, 400);
   ({ visita: v } = await c.post(`/api/visitas/${v.id}/entrega`, { conSaldo: true, nota: 'Paga el viernes' }));
   assert.ok(v.entregada_at);

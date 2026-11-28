@@ -82,18 +82,9 @@ export function enLista(v, lista, mensaje, campo) {
 
 // ---------- Números ----------
 // Importe escrito por una persona → centavos. Acepta "36000", "36.000", "36.000,50", "$ 1.234".
-export function parseDinero(v) {
-  if (typeof v === 'number') return Number.isFinite(v) ? Math.round(v * 100) : null;
-  let s = String(v ?? '').trim().replace(/^\$\s*/, '').replace(/\s/g, '');
-  if (!s) return null;
-  if (!/^\d{1,3}(\.\d{3})*(,\d{1,2})?$|^\d+(,\d{1,2})?$|^\d+(\.\d{1,2})$/.test(s)) return null;
-  if (/^\d+\.\d{1,2}$/.test(s) && !/^\d{1,3}\.\d{3}$/.test(s)) {
-    return Math.round(Number(s) * 100);           // 1234.5 (punto decimal)
-  }
-  s = s.replace(/\./g, '').replace(',', '.');
-  const n = Math.round(Number(s) * 100);
-  return Number.isSafeInteger(n) ? n : null;
-}
+// Vive en public/js/dinero.js para que la interfaz lea el importe igual que el servidor.
+import { parseDinero } from '../public/js/dinero.js';
+export { parseDinero };
 export function dinero(v, mensaje, campo, { cero = false } = {}) {
   const c = parseDinero(v);
   if (c === null || c < 0 || (!cero && c === 0)) falla(mensaje, campo);

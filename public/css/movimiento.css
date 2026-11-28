@@ -353,3 +353,36 @@
 @media print {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Entrega guiada (propuesta B, 28/11/2026). Solo transform/opacidad y solo con movimiento permitido. Las entradas corren
+   al abrir, al cambiar de paso (data-nuevo) o justo después de un cobro confirmado por el servidor (data-recien): el
+   éxito nunca se muestra antes de la respuesta. Con teclado no hay entradas. */
+@media (prefers-reduced-motion: no-preference) {
+  dialog.eg[open] { animation: eg-abre 280ms cubic-bezier(.32,.72,0,1); }
+  dialog.eg[open]::backdrop { animation: qs-fondo 200ms ease; }
+  .eg-cuerpo[data-nuevo] > * { animation: eg-entra 280ms cubic-bezier(.32,.72,0,1); }
+  .eg-cuerpo[data-recien] :is(.eg-ok, .eg-grande) { animation: eg-sube 240ms cubic-bezier(.32,.72,0,1); }
+  .eg-cuerpo[data-recien] .eg-ok .eg-traza, .eg-dibuja .eg-traza,
+  .eg-cuerpo[data-nuevo] .eg-aro .eg-traza { stroke-dasharray: 40; animation: eg-traza 420ms 120ms cubic-bezier(.32,.72,0,1) both; }
+  .eg-cuerpo[data-nuevo] .eg-aro { animation: eg-aro 320ms cubic-bezier(.32,.72,0,1); }
+  .eg-cuerpo[data-nuevo] .eg-halo { animation: eg-halo 720ms 260ms ease-out both; }
+  .eg-cuerpo[data-nuevo] .eg-sube { animation: eg-sube 260ms 180ms cubic-bezier(.32,.72,0,1) both; }
+  .eg-barra-p i, .qs-plata-b i { transition: width 420ms cubic-bezier(.32,.72,0,1); }
+  .eg-seg-t { transition: transform 220ms cubic-bezier(.32,.72,0,1); }
+  .eg-rd i { transition: transform 160ms cubic-bezier(.23,1,.32,1), opacity 160ms ease; }
+  :is(.eg-sel, .eg-pill, .eg-cb, .eg-rd) { transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease, transform 120ms cubic-bezier(.23,1,.32,1); }
+  :is(.eg-b, .qs-ppal, .qs-sec) { transition: transform 120ms cubic-bezier(.23,1,.32,1), background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, color 160ms ease; }
+  :is(.eg-b, .qs-ppal, .qs-sec):active { transform: scale(.97); }
+  .eg-bp[aria-disabled=true]:active { transform: scale(.99); }
+  :is(.eg-sel, .eg-pill):active { transform: scale(.98); }
+  .eg-x:active { transform: scale(.92); }
+  .od-ing > summary .giro { transition: transform 220ms cubic-bezier(.32,.72,0,1); }
+  html[data-entrada="teclado"] :is(dialog.eg[open], .eg-cuerpo[data-nuevo] > *) { animation: none; }
+}
+@media (prefers-reduced-motion: reduce) { .eg-sp { animation-duration: 1400ms; } }
+@keyframes eg-abre { from { opacity: 0; transform: translateY(24px); } }
+@keyframes eg-entra { from { opacity: 0; transform: translateX(24px); } }
+@keyframes eg-sube { from { opacity: 0; transform: translateY(10px); } }
+@keyframes eg-traza { from { stroke-dashoffset: 40; } to { stroke-dashoffset: 0; } }
+@keyframes eg-aro { from { opacity: 0; transform: scale(.7); } }
+@keyframes eg-halo { from { opacity: .45; transform: scale(.85); } to { opacity: 0; transform: scale(1.3); } }

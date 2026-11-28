@@ -25,6 +25,7 @@ export function cargarVisita(db, tallerId, id, { conDinero = true } = {}) {
   const v = delTaller(db, 'visitas', tallerId, id, 'No encontramos esa visita en este taller.');
   v.vehiculo = uno(db, 'SELECT * FROM vehiculos WHERE taller_id = ? AND id = ?', tallerId, v.vehiculo_id);
   v.responsable = nombreUsuario(db, tallerId, v.responsable_id);
+  v.entregada_por_nombre = nombreUsuario(db, tallerId, v.entregada_por);
   v.lecturas = todos(db, 'SELECT * FROM lecturas WHERE taller_id = ? AND visita_id = ? ORDER BY id', tallerId, id);
   const revs = todos(db, 'SELECT r.*, u.nombre AS por FROM revisiones r LEFT JOIN usuarios u ON u.id = r.creado_por WHERE r.taller_id = ? AND r.visita_id = ? ORDER BY r.version_num', tallerId, id);
   v.revision = revs.at(-1) || null;
