@@ -114,11 +114,12 @@ function interpretar() {
 
 // Estado de la suscripción del taller a Growth Labs. Lo decide el servidor; este aviso solo lo explica.
 const fechaLarga = (f) => f ? f.split('-').reverse().join('/') : '';
-// Línea discreta de Hoy para quien administra el servicio, cuando faltan 7 días o menos.
+// Línea discreta de Hoy para quien administra el servicio, cuando faltan 7 días o menos. Va debajo del resumen:
+// el buscador queda siempre en el mismo lugar, con o sin aviso, y la fecha exacta se lee sin abrir Mi plan.
 export function lineaPlan() {
   const s = app.sesion?.taller.servicio;
   if (!s || !app.puede('servicio.gestionar') || !['activa', 'prueba'].includes(s.estado) || s.diasRestantes == null || s.diasRestantes > 7) return '';
-  const cuando = s.diasRestantes === 0 ? 'hoy es el último día' : `quedan ${s.diasRestantes} día${s.diasRestantes === 1 ? '' : 's'}`;
+  const cuando = s.diasRestantes === 0 ? 'hoy es el último día' : `hasta el ${fechaLarga(s.periodoHasta).slice(0, 5)}, quedan ${s.diasRestantes} día${s.diasRestantes === 1 ? '' : 's'}`;
   // Toda la franja lleva a renovar (área táctil amplia); «Renovar acceso» se ve como enlace en la misma línea si entra.
   return `<a class="plan-linea" href="#/ajustes/plan" title="Acceso hasta el ${fechaLarga(s.periodoHasta)}">${ic('schedule')}<span class="plan-t">Acceso: ${cuando}<span class="plan-sep" aria-hidden="true"> · </span><span class="plan-b">Renovar acceso</span></span>${ic('chevron_right', 'plan-ch')}</a>`;
 }

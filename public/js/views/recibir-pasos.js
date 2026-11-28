@@ -2,7 +2,7 @@ import {get,post,claveDeEnvio} from '../api.js?v=0.1.0';
 import {esc,icono,fecha,campo,casilla,leerForm,alEnviar,mostrarError,limpiarErrores,toast,confirmar,copiar,numeroEntrada} from '../ui.js?v=0.1.0';
 import {enlazarModelos} from './autos.js?v=0.1.0';
 import {entrada,detenerMovimiento} from '../movimiento.js?v=0.1.0';
-import {MARCAS,MOTIVOS,material,resumenMotivos,leerBorrador,guardarBorrador,borrarBorrador,borradorPara,ultimaLectura,visitaRelacionada} from '../recepcion-modelo.js?v=0.1.0';
+import {MARCAS,MOTIVOS,material,resumenMotivos,leerBorrador,guardarBorrador,borrarBorrador,borradorConDatos,borradorPara,ultimaLectura,visitaRelacionada} from '../recepcion-modelo.js?v=0.1.0';
 import {enlazarFotosIngreso,FORMATOS} from '../estado-ingreso.js?v=0.1.0';
 import {ic,placa as placaD,logoMarca} from '../diseno.js?v=0.1.0';
 
@@ -278,7 +278,10 @@ export default async function recibir({app,query}){
     {const d=campos();Object.assign(previo2,{tablero:d.tableroEstado,carroceria:d.carroceria,motor:d.motorEstado});}
     const guardar=()=>{
       f.dataset.sucio='1';
-      componer();const ok=guardarBorrador(app,{fotosVersion:1,fotos:fotosIngreso?.datos()||draft?.fotos||[],campos:campos(),vehiculoId:modo==='conocido'?elegido?.id:null,modo,paso,motivos,clave:f.dataset.clave,pendiente,omitido6,turnoId:turno?.id,relacionadaId:relacionada?.id});
+      componer();const b={fotosVersion:1,fotos:fotosIngreso?.datos()||draft?.fotos||[],campos:campos(),vehiculoId:modo==='conocido'?elegido?.id:null,modo,paso,motivos,clave:f.dataset.clave,pendiente,omitido6,turnoId:turno?.id,relacionadaId:relacionada?.id};
+      // Sin nada escrito ni elegido no hay borrador que recuperar (y si la persona vació todo, se quita el anterior).
+      if(!borradorConDatos(b)){borrarBorrador(app);delete f.dataset.sucio;f.setAttribute('data-sin-aviso','');f.querySelector('[data-estado-borrador]').textContent='Completá los datos para continuar.';return;}
+      const ok=guardarBorrador(app,b);
       f.toggleAttribute('data-sin-aviso',ok);f.querySelector('[data-estado-borrador]').textContent=estadoEnvio==='falla'?'Resultado sin comprobar · no cierres esta pestaña':pendiente?'Resultado incierto · comprobá antes de confirmar':ok?'Borrador en esta pestaña · el auto aún no está recibido':'No se pudo conservar el borrador. No cierres esta pantalla.';
       f.querySelector('.rec-borr').classList.toggle('warn',!!pendiente||estadoEnvio==='error');
     };

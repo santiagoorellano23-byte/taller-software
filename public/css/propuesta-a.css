@@ -478,6 +478,8 @@ body{font-size:16px;background:var(--bg)}
 .plan-t{flex:1;min-width:0}
 .plan-sep{color:var(--muted)}
 .plan-b{font-weight:600;color:var(--marca-texto);white-space:nowrap}
+/* En el teléfono la fecha y «Renovar acceso» van en dos líneas fijas, sin un separador colgando al final. */
+@media (max-width:599px){.plan-sep{display:none}.plan-b{display:block}}
 .plan-linea>.plan-ch{width:20px;height:20px;color:var(--marca-texto)}
 @media (hover:hover) and (pointer:fine){.plan-linea:hover{border-color:var(--marca-linea)}}
 .plan-linea:active{background:var(--marca-tinte)}

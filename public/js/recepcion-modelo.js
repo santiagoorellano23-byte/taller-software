@@ -18,7 +18,16 @@ export function material(nombre) {
 }
 export const claveBorrador = app => `talleres-recepcion:${app.sesion.taller.id}:${app.sesion.usuario.id}`;
 export function leerBorrador(app) {
-  try {const d=JSON.parse(sessionStorage.getItem(claveBorrador(app)));return d?.schema===1&&Date.now()-d.fecha<86400000?d:null;}catch{return null;}
+  try {const d=JSON.parse(sessionStorage.getItem(claveBorrador(app)));return d?.schema===1&&Date.now()-d.fecha<86400000&&borradorConDatos(d)?d:null;}catch{return null;}
+}
+// Trabajo de la persona en un borrador. Lo que precarga el formulario (importe «nada», lugares de foto vacíos),
+// la clave de envío y el paso inicial no cuentan: abrir Recibir y salir no deja «Recepción sin terminar».
+const PRECARGADOS={impModo:'nada'};
+export function borradorConDatos(d){
+  if(!d)return false;
+  if(d.pendiente||d.vehiculoId||d.turnoId||d.relacionadaId||d.motivos?.length||d.paso>0)return true;
+  if(d.fotos?.some(f=>f.id||f.intentada||f.demo||f.tipo==='detalle'&&f.descripcion))return true;
+  return Object.entries(d.campos||{}).some(([k,v])=>v!==''&&v!==false&&v!=null&&PRECARGADOS[k]!==v);
 }
 export function guardarBorrador(app,d) {
   try{sessionStorage.setItem(claveBorrador(app),JSON.stringify({...d,schema:1,fecha:Date.now()}));return true;}catch{return false;}

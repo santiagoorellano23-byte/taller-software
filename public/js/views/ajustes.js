@@ -471,9 +471,8 @@ async function vPlan(app) {
   const estado = s.soloLectura
     ? { titulo: s.estado === 'cancelada' ? 'Cancelado: solo consulta y exportación' : 'Suspendido: solo consulta y exportación', color: 'rojo', icono: 'ban' }
     : s.estado === 'vencida' ? { titulo: `Vencido el ${f(s.periodoHasta)} · acceso hasta el ${f(s.graciaHasta)}`, color: 'ambar', icono: 'alerta' }
-    : s.periodoHasta ? { titulo: `${s.estado === 'prueba' ? 'En prueba' : 'Activo'} hasta el ${f(s.periodoHasta)}`, color: s.diasRestantes != null && s.diasRestantes <= 7 ? 'ambar' : 'verde', icono: 'calendario' }
+    : s.periodoHasta ? { titulo: `${s.estado === 'prueba' ? 'En prueba' : 'Activo'} · ${s.diasRestantes === 0 ? 'último día' : `quedan ${s.diasRestantes} día${s.diasRestantes === 1 ? '' : 's'}`}`, color: s.diasRestantes != null && s.diasRestantes <= 7 ? 'ambar' : 'verde', icono: 'calendario' }
     : { titulo: s.estado === 'prueba' ? 'En prueba, sin vencimiento cargado' : 'Activo, sin vencimiento cargado', color: 'verde', icono: 'check' };
-  const restan = s.diasRestantes == null ? '' : s.diasRestantes === 0 ? 'Hoy es el último día del período.' : `Quedan ${s.diasRestantes} día${s.diasRestantes === 1 ? '' : 's'}.`;
   const barra = (titulo, uso, max, unidad) => {
     if (max == null) return `<div><p class="ajg-dato__k">${titulo}</p><p class="ajg-dato__v"><span class="num">${esc(uso)}</span> ${unidad} · sin límite en el plan</p></div>`;
     const pct = Math.min(100, Math.round((uso / max) * 100));
@@ -491,8 +490,7 @@ async function vPlan(app) {
       <section class="ajg-tarjeta" aria-labelledby="plan-nombre">
         <p class="ajg-dato__k">Plan contratado</p><h2 class="ajg-plan__nombre" id="plan-nombre">${esc(s.plan?.nombre || 'Sin plan asignado')}</h2>
         <div class="ajg-insignias">${chip(estado.titulo, estado.color, estado.icono)}${chip('Sin renovación automática', '', 'info')}</div>
-        <dl class="ajg-datos"><div><dt>Habilitado hasta</dt><dd class="num">${s.periodoHasta ? f(s.periodoHasta) : 'Sin vencimiento cargado'}</dd></div>${s.graciaHasta ? `<div><dt>Acceso completo hasta</dt><dd class="num">${f(s.graciaHasta)}</dd></div>` : ''}<div><dt>Renovación</dt><dd>Manual: cada período se paga y Growth Labs lo confirma</dd></div></dl>
-        ${restan ? `<p class="small">${restan}</p>` : ''}
+        <dl class="ajg-datos"><div><dt>Habilitado hasta</dt><dd class="num">${s.periodoHasta ? f(s.periodoHasta) : 'Sin vencimiento cargado'}</dd></div>${s.graciaHasta ? `<div><dt>Acceso completo hasta</dt><dd class="num">${f(s.graciaHasta)}</dd></div>` : ''}<div><dt>Importe por mes</dt><dd class="num">${esc(importe(m.precio))}</dd></div><div><dt>Próximo paso</dt><dd>${pendiente ? 'Growth Labs confirma tu pago y extiende el acceso' : 'Pedir la renovación; Growth Labs confirma el pago'}</dd></div></dl>
         ${s.soloLectura ? aviso('Mientras el servicio esté suspendido podés consultar y exportar todo; no se registran cambios. Nada se borra. Al confirmarse el pago vuelve el uso completo.', 'gris') : ''}
         ${s.plan?.dePrueba ? aviso('Plan de prueba para el piloto: los cupos pueden cambiar y el precio todavía no está definido.', 'gris') : ''}
         <div class="acciones">

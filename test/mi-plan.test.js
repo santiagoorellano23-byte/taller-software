@@ -4,7 +4,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { levantar } from './entorno.js';
 import { crearAdmin } from '../server/admin.js';
-import { finDePeriodo, periodoRenovacion } from '../server/planes.js';
+import { finDePeriodo, periodoRenovacion, miPlan } from '../server/planes.js';
+import { config } from '../server/config.js';
+import { crearTaller } from '../server/plataforma.js';
 import { uno } from '../server/db.js';
 
 let e, panel, dueno, recepcion, marcos, norte, idModelo, idNorte;
@@ -109,4 +111,46 @@ test('Vencido y suspendido: puede pedir la renovación, no operar; rechazar no h
     await norte.post(`/api/plan/solicitudes/${q2.id}/anular`, {});
     assert.equal((await norte.get('/api/plan')).solicitudes.find((x) => x.id === q2.id).estado, 'anulada');
   } finally { delete process.env.TALLERES_RELOJ; }
+});
+
+test('Confirmar o reintentar el mismo pago extiende una sola vez; el suspendido consulta y pide, no opera', async () => {
+  reloj('2031-02-10');
+  try {
+    // Renovación anticipada en febrero: conserva los días que quedan y termina por mes calendario.
+    await fijar(idModelo, { estado: 'activa', periodoDesde: '2031-01-15', periodoHasta: '2031-02-14', graciaHasta: '' });
+    const q = await dueno.post('/api/plan/solicitudes', { tipo: 'renovacion', meses: 1 });
+    const pend = (await dueno.get('/api/plan')).solicitudes.find((x) => x.id === q.id);
+    assert.deepEqual([pend.periodo_desde, pend.periodo_hasta], ['2031-02-15', '2031-03-14']);
+    const pago = { importe: '1000', medio: 'transferencia', referencia: 'OP-DOBLE-1', periodoDesde: '2031-02-15', periodoHasta: '2031-03-14', solicitudId: q.id };
+    const r1 = await panel.post(`/api/plataforma/talleres/${idModelo}/pagos`, pago, { idempotencia: 'pago-doble-1' });
+    const r2 = await panel.post(`/api/plataforma/talleres/${idModelo}/pagos`, pago, { idempotencia: 'pago-doble-1' });
+    assert.equal(r2.repetido, true);
+    assert.equal(r1.servicio.periodoHasta, '2031-03-14');
+    assert.equal(r2.servicio.periodoHasta, '2031-03-14', 'el reintento no suma otro mes');
+    assert.equal((await panel.pedir('POST', `/api/plataforma/talleres/${idModelo}/pagos`, pago, { idempotencia: 'pago-doble-2' })).estado, 400, 'misma referencia con otra clave');
+    assert.equal((await panel.pedir('POST', `/api/plataforma/talleres/${idModelo}/pagos`, { ...pago, referencia: 'OP-DOBLE-2' }, { idempotencia: 'pago-doble-3' })).estado, 409, 'la solicitud ya está confirmada');
+    assert.equal(uno(e.servidor.db, "SELECT COUNT(*) AS n FROM pagos_suscripcion WHERE referencia LIKE 'OP-DOBLE-%'").n, 1);
+
+    // Vencido: período de gracia con servicio; pasada la gracia, suspendido.
+    await fijar(idModelo, { estado: 'activa', periodoDesde: '2031-01-01', periodoHasta: '2031-01-31', graciaHasta: '2031-02-15' });
+    assert.equal((await dueno.get('/api/sesion')).taller.servicio.estado, 'vencida');
+    assert.notEqual((await dueno.pedir('POST', '/api/proveedores', { nombre: 'En gracia (ficticio)' })).estado, 403, 'en gracia sigue operando');
+    await fijar(idModelo, { estado: 'activa', periodoDesde: '2031-01-01', periodoHasta: '2031-01-31', graciaHasta: '2031-02-05' });
+    assert.equal((await dueno.get('/api/sesion')).taller.servicio.estado, 'suspendida');
+    assert.ok(Array.isArray((await dueno.get('/api/visitas?estado=abiertas')).visitas), 'consulta sus órdenes');
+    assert.ok((await dueno.get('/api/plan')).servicio, 've Mi plan');
+    assert.equal((await dueno.pedir('POST', '/api/proveedores', { nombre: 'Suspendido (ficticio)' })).estado, 403);
+    // Los permisos por rol no cambian: recepción y mecánico siguen sin acceso a Mi plan.
+    for (const c of [marcos, recepcion]) assert.equal((await c.pedir('GET', '/api/plan')).estado, 403);
+  } finally { delete process.env.TALLERES_RELOJ; }
+});
+
+test('Demostración pública: Mi plan no muestra datos de cuenta aunque estén configurados', async () => {
+  const antes = config.transferencia;
+  config.transferencia = 'Alias de prueba (ficticio)';
+  try {
+    assert.equal((await dueno.get('/api/plan')).datosTransferencia, null, 'taller de demostración');
+    const real = crearTaller(e.servidor.db, { slug: 'taller-sin-demo', nombre: 'Taller sin demo (ficticio)', dueno: { nombre: 'Dueño (ficticio)', email: 'sin-demo@taller.test', clave: 'clave de prueba 2026' } });
+    assert.equal(miPlan(e.servidor.db, real.tallerId).datosTransferencia, 'Alias de prueba (ficticio)');
+  } finally { config.transferencia = antes; }
 });

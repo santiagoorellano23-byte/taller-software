@@ -103,7 +103,8 @@ export function miPlan(db, tallerId, hoy = hoyLocal(ZONA)) {
   return {
     servicio, planId: s?.plan_id ?? null, precio: plan?.precio_centavos ?? null, moneda: plan?.moneda || 'ARS', opciones, planes,
     renovacionAutomatica: false, modalidad: s?.modalidad || 'manual', avisarDesde: DIAS_AVISO_VENCIMIENTO,
-    datosTransferencia: config.transferencia || null,
+    // Un taller de demostración nunca muestra datos de cuenta: en una demo pública no se pide transferir dinero real.
+    datosTransferencia: json(uno(db, 'SELECT config FROM talleres WHERE id = ?', tallerId)?.config, {})?.demo === true ? null : config.transferencia || null,
     pagos: todos(db, 'SELECT id, importe_centavos, medio, referencia, periodo_desde, periodo_hasta, registrado_at FROM pagos_suscripcion WHERE taller_id = ? ORDER BY periodo_hasta DESC, id DESC', tallerId),
     solicitudes: todos(db, `SELECT q.id, q.tipo, q.meses, q.periodo_desde, q.periodo_hasta, q.importe_centavos, q.moneda, q.aviso_pago, q.estado, q.creado_at, q.resuelta_at, q.resolucion, p.nombre AS plan
       FROM solicitudes_servicio q JOIN planes p ON p.id = q.plan_id WHERE q.taller_id = ? ORDER BY q.id DESC LIMIT 20`, tallerId)

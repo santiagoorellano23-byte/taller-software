@@ -4,12 +4,10 @@
 import { get } from '../api.js?v=0.1.0';
 import { esc, chipSituacion, fecha, cuando } from '../ui.js?v=0.1.0';
 import { ic, placa, logoMarca, ibtn, vacioD } from '../diseno.js?v=0.1.0';
+import { claves, coincide } from '../busqueda-taller.js?v=0.1.0';
 
 // Etapa del grupo (dimensión Trabajo); el estado específico de cada orden es su situación (p. ej. revisado y esperando autorización).
 const estadoDe = (v) => v.anulada_at ? 'Anulada' : v.entregada_at ? 'Entregada' : v.dimensiones?.find(([k]) => k === 'Trabajo')?.[1] || v.situacion.texto;
-// Patente sin espacios ni guiones; marca, modelo, cliente y número en minúsculas; teléfono solo con dígitos.
-const claves = (v) => ({ p: (v.vehiculo.patente || '').replace(/\W/g, '').toLowerCase(), t: `${v.vehiculo.marca || ''} ${v.vehiculo.modelo || ''} ${v.contacto || ''} ${v.numero}`.toLowerCase(), d: (v.telefono || '').replace(/\D/g, '') });
-const coincide = (k, s) => { const sp = s.replace(/\W/g, ''), sd = s.replace(/\D/g, ''); return !s || (sp && k.p.includes(sp)) || k.t.includes(s) || (sd.length >= 3 && k.d.includes(sd)); };
 
 export default async function trabajos({ app, query }) {
   const esMec = app.sesion.usuario.rol === 'mecanico';
