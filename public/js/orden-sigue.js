@@ -2,7 +2,7 @@
 // Solo lee la visita que manda el servidor y arma presentación: el texto base es el paso de server/reglas.js
 // (situacion) y los bloqueos de cada trabajo repiten bloqueosRealizar. Ninguna acción se ejecuta desde acá: los
 // botones llevan a la sección o al repuesto donde están las acciones reales, con sus permisos y validaciones.
-import { esc, chipSituacion, fecha, toast, telLlamada, telWhatsApp } from './ui.js?v=0.1.0';
+import { esc, chipSituacion, fecha, pesos, toast, telLlamada, telWhatsApp } from './ui.js?v=0.1.0';
 import { ic } from './diseno.js?v=0.1.0';
 
 // Cliente y contacto en el marco de la orden: llamar y WhatsApp usan el teléfono cargado y se abren solo cuando la
@@ -71,8 +71,18 @@ export function queSigue(v, app) {
   if (s.clave === 'revision') m.accion = ir('Ir a la revisión', 'revision');
   else if (s.clave === 'presupuesto') m.accion = ir('Ir al presupuesto', 'presupuesto');
   else if (s.clave === 'autorizacion') {
-    m.accion = ir(app.puede('presupuesto.respuesta') ? 'Registrar la respuesta' : 'Ver el presupuesto', 'presupuesto');
-    if (!app.puede('presupuesto.respuesta')) m.extra = 'La respuesta del cliente la registran recepción o el dueño.';
+    // Qué falta y de quién depende, con los datos de la orden: las líneas vigentes sin respuesta y su importe.
+    const sinResp = (v.presupuesto?.lineas || []).filter((l) => l.estado === 'vigente' && !resp(l));
+    const n = sinResp.length, cambio = sinResp.some((l) => l.origen_linea_id);
+    const quien = v.contacto_nombre || 'el cliente';
+    m.texto = `Falta que ${quien} responda ${n === 1 ? (cambio ? 'un cambio del presupuesto' : '1 trabajo') : `${n} trabajos${cambio ? ' (hay un cambio)' : ''}`}${dinero && v.totales ? ` · ${pesos(v.totales.sinRespuesta)}` : ''}.`;
+    if (app.puede('presupuesto.respuesta')) {
+      m.accion = ir('Registrar respuesta', 'presupuesto', 'pb-abrir-resp');
+      m.extra = 'Si ya contestó por teléfono o en persona, registrala; si no, hay que esperar.';
+    } else {
+      m.accion = ir('Ver el presupuesto', 'presupuesto', 't-pre');
+      m.extra = 'Hasta que responda no se trabaja en eso. La respuesta la registran recepción o el dueño.';
+    }
   } else if (s.clave === 'repuesto' || s.clave === 'trabajo') {
     const c = clasificarTrabajos(v, app);
     const posibles = [];
@@ -102,9 +112,15 @@ export function queSigue(v, app) {
     const saldo = v.totales?.saldo || 0;
     if (sinLiquidar && dinero) m.accion = ir('Ir a Dinero', 'cobros');
     else if (app.puede('visita.entregar')) {
-      m.accion = ir('Ir a la entrega', 'control', 'entrega');
-      if (saldo > 0 && !/saldo/.test(m.texto)) m.extra = 'Queda saldo: el cobro se registra aparte.';
-      if (saldo > 0 && app.puede('caja.registrar')) m.tambien = [{ texto: 'Registrar cobro', sec: 'cobros', ancla: '' }];
+      // Con saldo, el texto dice primero cobrar: el botón principal sigue ese mismo orden y la entrega queda al lado.
+      if (saldo > 0 && dinero) m.texto = `Queda un saldo de ${pesos(saldo)}. Cobrarlo y registrar la entrega cuando el cliente lo retire.`;
+      if (saldo > 0 && app.puede('caja.registrar')) {
+        m.accion = ir('Registrar cobro', 'cobros');
+        m.tambien = [{ texto: 'Ir a la entrega', sec: 'control', ancla: 'entrega' }];
+      } else {
+        m.accion = ir('Ir a la entrega', 'control', 'entrega');
+        if (saldo > 0 && !/saldo/.test(m.texto)) m.extra = 'Queda saldo: el cobro se registra aparte.';
+      }
     } else m.accion = ir('Ver la entrega', 'control', 'entrega');
   }
   if (control && control.resultado !== 'resuelto' && ['controlada', 'lista'].includes(s.clave)) m.resultado = `Resultado: ${RESULTADO_TXT[control.resultado]}`;
@@ -156,9 +172,14 @@ function resaltar(el) {
   el.classList.add('destello');
   setTimeout(() => el.classList.remove('destello'), 1800);
 }
+// Un destino marcado con data-abrir-al-ir (por ejemplo «Registrar respuesta») se abre en lugar de solo resaltarse.
+const llegar = (el) => (el.matches('[data-abrir-al-ir]') ? el.click() : resaltar(el));
 export function irA(v, app, sec, ancla) {
   const el = ancla && document.getElementById(ancla);
-  if (el && !el.closest('details:not([open])')) { resaltar(el); return; }
+  if (el && !el.closest('details:not([open])')) { llegar(el); return; }
+  // La sección ya está en «Ahora»: cambiar la ruta no mostraría nada nuevo, así que se lleva la vista hasta ella.
+  const enAhora = !ancla && document.querySelector(`[data-seccion-cuerpo][data-sec="${sec}"]`);
+  if (enAhora) { resaltar(enAhora.querySelector('h2, h3') || enAhora); return; }
   pendiente = ancla;
   app.ir(`#/visitas/${v.id}/${sec}`);
 }
@@ -167,7 +188,7 @@ export function aplicarPendiente() {
   const id = pendiente;
   pendiente = '';
   // Después de que la app restaure el desplazamiento de la pantalla.
-  requestAnimationFrame(() => { const el = document.getElementById(id); if (el) resaltar(el); });
+  requestAnimationFrame(() => { const el = document.getElementById(id); if (el) llegar(el); });
 }
 
 // Botones «Ir a…» de «Qué sigue» y de las secciones (también las que se abren después en «Toda la orden»).

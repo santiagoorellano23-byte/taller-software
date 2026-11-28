@@ -7,6 +7,7 @@ import { grupoHoy, estadoDimension } from '../orden-presentacion.js?v=0.1.0';
 import { esc, pesos, cuando, fecha, hora, haceCuanto, aLocal } from '../ui.js?v=0.1.0';
 import { ic, placa, logoMarca, etapas, ETAPAS_ORDEN, ibtn, vacioD } from '../diseno.js?v=0.1.0';
 import { marcaTaller, lineaPlan } from '../app.js?v=0.1.0';
+import { claves, coincide } from '../busqueda-taller.js?v=0.1.0';
 
 // Filtros heredados por enlace (#/hoy?ver=…): siguen funcionando aunque no tengan botón propio.
 const GRUPOS = { revision: ['revision', 'presupuesto'], trabajo: ['trabajo'], control: ['control', 'controlada'], autorizacion: ['autorizacion'], repuesto: ['repuesto'], lista: ['lista'] };
@@ -21,7 +22,14 @@ const dato = (ilu, valor, rotulo) => `<div class="pt-c"><span class="pt-ico pt-i
 const ETAPA = { revision: 1, presupuesto: 2, autorizacion: 2, repuesto: 3, trabajo: 3, control: 3, controlada: 3, lista: 4 };
 
 function seccionAccion(v, app) { if (v.situacion.clave === 'lista' && app.puede('ver.dinero') && /Liquidar|Cobrar/.test(v.situacion.paso)) return 'cobros'; return ({ revision: 'revision', presupuesto: 'presupuesto', autorizacion: 'presupuesto', repuesto: 'trabajo', trabajo: 'trabajo', control: 'control', controlada: 'control', lista: 'control' })[v.situacion.clave] || 'trabajo'; }
-function accionCorta(v, app) { if (v.situacion.clave === 'lista') { if (app.puede('ver.dinero') && /Liquidar|Cobrar/.test(v.situacion.paso)) return /Liquidar/.test(v.situacion.paso) ? 'Liquidar' : 'Cobrar'; if (!app.puede('visita.entregar')) return 'Ver control'; } return ({ revision: 'Revisar', presupuesto: 'Presupuestar', autorizacion: 'Registrar respuesta', repuesto: 'Ver repuestos', trabajo: 'Continuar', control: 'Comprobar', controlada: 'Cerrar', lista: 'Entregar' })[v.situacion.clave] || 'Abrir orden'; }
+// Verbo de la acción según la situación y el permiso de quien mira: si el rol no puede hacerla, el botón dice «Ver…»
+// (el servidor igual la rechazaría). Así un mecánico no ve «Registrar respuesta» ni recepción «Comprobar».
+const ACCIONES = { revision: ['Revisar', 'revision.registrar', 'Ver revisión'], presupuesto: ['Presupuestar', 'presupuesto.preparar', 'Ver presupuesto'], autorizacion: ['Registrar respuesta', 'presupuesto.respuesta', 'Ver presupuesto'], repuesto: ['Ver repuestos'], trabajo: ['Ir al trabajo', 'trabajo.ejecutar', 'Ver trabajo'], control: ['Comprobar', 'control.registrar', 'Ver control'], controlada: ['Marcar listo', 'visita.lista', 'Ver control'], lista: ['Entregar', 'visita.entregar', 'Ver entrega'] };
+function accionCorta(v, app) {
+  if (v.situacion.clave === 'lista' && app.puede('ver.dinero') && /Liquidar|Cobrar/.test(v.situacion.paso)) return /Liquidar/.test(v.situacion.paso) ? 'Liquidar' : 'Cobrar';
+  const [hacer, permiso, ver] = ACCIONES[v.situacion.clave] || ['Abrir orden'];
+  return !permiso || app.puede(permiso) ? hacer : ver;
+}
 const ICONO_ACCION = { revision: 'search', presupuesto: 'receipt_long', autorizacion: 'sms', repuesto: 'inventory_2', trabajo: 'build', control: 'checklist', controlada: 'task_alt', lista: 'directions_car' };
 function detalle(v) {
   if (v.situacion.clave === 'repuesto' && v.repuestosEsperando[0]) {
@@ -31,7 +39,6 @@ function detalle(v) {
   if (v.situacion.clave === 'autorizacion' && v.sinRespuestaDesde) return `Presupuesto enviado ${esc(haceCuanto(v.sinRespuestaDesde))}, sin respuesta`;
   return esc(v.motivo);
 }
-const buscable = (v) => `data-patente="${esc(v.vehiculo.patente.replace(/\W/g, '').toLowerCase())}" data-texto="${esc((v.vehiculo.marca + ' ' + v.vehiculo.modelo + ' ' + (v.contacto || '')).toLowerCase())}" data-telefono="${esc((v.telefono || '').replace(/\D/g, ''))}"`;
 
 function tarjeta(v, app) {
   const e = ETAPA[v.situacion.clave] ?? 1;
@@ -39,7 +46,7 @@ function tarjeta(v, app) {
   // Las dimensiones sin novedad («Sin pedidos», «En taller»…) no se repiten en la tarjeta; Trabajo siempre se muestra.
   const estados = (v.dimensiones || []).filter(([k, t]) => k === 'Trabajo' || !['Sin pedir', 'Sin pedidos', 'Sin movimientos', 'En taller'].includes(t)).map(([k, t]) => estadoDimension(k, t)).join('');
   const resp = v.responsable ? v.responsable.split(/\s+/)[0] : '';
-  return `<article class="tarjeta" ${buscable(v)}>
+  return `<article class="tarjeta" data-orden="${v.id}">
     <a class="t-cab" href="#/visitas/${v.id}" aria-label="Abrir orden ${v.numero}, ${esc(auto)}, patente ${esc(v.vehiculo.patente || 'sin patente')}">${logoMarca(v.vehiculo.marca)}<span class="t-id">${placa(v.vehiculo.patente)}<span class="t-mod"><b>${esc(auto)}</b><small>${esc(v.contacto || 'Sin cliente')} · N.º ${v.numero}</small></span></span>${v.prioridad === 'alta' ? `<span class="urg" title="Urgente">${ic('priority_high')}<span class="sr">Urgente</span></span>` : ''}${ic('chevron_right', 'chev')}</a>
     <div class="t-etapa"><span class="lbl">${ETAPAS_ORDEN[e]}</span>${etapas(e)}</div>
     <div class="t-chips">${estados}</div>
@@ -106,11 +113,13 @@ export default async function hoy({ app, query }) {
       fw.querySelector('[data-filtros-mas]').addEventListener('click', () => sc.scrollBy({ left: Math.round(sc.clientWidth * 0.7), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
       raiz.querySelector('[data-descartar-borrador]')?.addEventListener('click', () => { borrarBorrador(app); app.recargar(); });
       const q = raiz.querySelector('#hoy-q');
-      const items = raiz.querySelectorAll('article[data-patente]');
+      // Misma búsqueda que Taller: sin tildes ni mayúsculas, «N.º 5» busca la orden 5 y la patente con o sin espacios.
+      const items = raiz.querySelectorAll('article[data-orden]');
+      const k = new Map(presentes.map((v) => [String(v.id), claves(v)]));
       q.addEventListener('input', () => {
-        const s = q.value.trim().toLowerCase(), sp = s.replace(/\W/g, ''), sd = s.replace(/\D/g, '');
+        const s = q.value.trim();
         let vis = 0;
-        items.forEach((el) => { const ok = !s || el.dataset.patente.includes(sp) || el.dataset.texto.includes(s) || (sd.length >= 3 && el.dataset.telefono.includes(sd)); el.hidden = !ok; if (ok) vis++; });
+        items.forEach((el) => { const ok = coincide(k.get(el.dataset.orden), s); el.hidden = !ok; if (ok) vis++; });
         raiz.querySelectorAll('[data-grupo-hoy]').forEach((g) => { g.hidden = !!s && !g.querySelector('article:not([hidden])'); });
         raiz.querySelector('[data-cuenta]').textContent = `${s ? vis : presentes.length} de ${d.presentes.length} autos`;
         raiz.querySelector('[data-sin-resultados]').hidden = !(s && vis === 0);

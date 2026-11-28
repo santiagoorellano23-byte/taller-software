@@ -24,7 +24,8 @@ function resumenDe(v, k, dinero) {
   if (k === 'resumen') return [v.motivo, v.adjuntos.length ? `${v.adjuntos.length} archivo${v.adjuntos.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
   if (k === 'revision') return v.revision ? `${v.hallazgos.length} hallazgo${v.hallazgos.length === 1 ? '' : 's'}` : v.tipo === 'service' ? 'Service: según plantilla' : 'Sin registrar';
   if (k === 'presupuesto') { const n = v.presupuesto?.lineas?.length || 0; return n ? `${n} línea${n === 1 ? '' : 's'}${dinero && t ? ' · autorizado ' + pesos(t.autorizado) : ''}` : 'Sin presupuesto'; }
-  if (k === 'trabajo') { const h = v.tareas.filter((x) => x.estado === 'hecha').length; return v.tareas.length ? `${h} de ${v.tareas.length} tareas` : 'Sin tareas'; }
+  // Estados de la tarea del service: pendiente, hecho o no_aplica (esta última no cuenta en el total).
+  if (k === 'trabajo') { const aplican = v.tareas.filter((x) => x.estado !== 'no_aplica'), h = aplican.filter((x) => x.estado === 'hecho').length; return v.tareas.length ? `${h} de ${aplican.length} tareas hechas` : 'Sin tareas'; }
   if (k === 'repuestos') return v.repuestos.length ? `${v.repuestos.length} repuesto${v.repuestos.length === 1 ? '' : 's'}` : 'Sin repuestos';
   if (k === 'control') return v.entregada_at ? 'Entregado ' + fecha(v.entregada_at) : v.controles.some((c) => c.vigente) ? 'Comprobado' : 'Pendiente';
   if (k === 'cobros') return !t ? '' : t.liquidado ? (t.saldo > 0 ? 'Saldo ' + pesos(t.saldo) : t.aFavor ? 'A favor ' + pesos(t.aFavor) : 'Sin saldo') : 'Saldo al liquidar';
@@ -115,7 +116,7 @@ export default async function visita({ params, app }) {
       ${tarjetaSigue(sigue)}
       <section class="ahora" ${tituloAhora ? 'aria-labelledby="ahora-t"' : 'aria-label="Sección de la orden"'}>${tituloAhora ? `<h2 id="ahora-t">${ic(icAhora)}${esc(tituloAhora)}</h2>` : ''}
         ${v.anulada_at ? `<p class="aviso-in err">${ic('block')}<span>Anulada: ${esc(v.anulada_motivo || '')}. Se conserva todo su historial; solo consulta.</span></p>` : v.entregada_at ? `<p class="aviso-in">${ic('task_alt')}<span>Entregado ${esc(cuando(v.entregada_at))}.</span></p>` : ''}
-        <div class="ahora-cuerpo"><div class="seccion-orden" data-seccion-cuerpo>${parteAhora ? parteAhora.html : ''}</div></div>
+        <div class="ahora-cuerpo"><div class="seccion-orden" data-seccion-cuerpo data-sec="${ahora}">${parteAhora ? parteAhora.html : ''}</div></div>
         ${!cerrada && app.puede('adjuntos.subir') ? `<button type="button" class="btn btn-texto" data-registrar>${ic('add')}Registrar otra cosa…</button>` : ''}
       </section>
       ${dinero && ahora !== 'cobros' ? dineroTira(v.totales) : ''}

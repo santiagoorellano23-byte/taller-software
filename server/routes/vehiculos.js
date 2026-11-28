@@ -79,23 +79,26 @@ export function proximoService(db, tallerId, vehiculoId) {
 
 // Patentes argentinas escritas todo junto se muestran con espacios (AF220QR → AF 220 QR, ABC123 → ABC 123).
 function formatoPatente(p) {
-  const t = p.trim().replace(/s+/g, ' ');
-  if (/^[A-Z]{2}d{3}[A-Z]{2}$/.test(t)) return `${t.slice(0, 2)} ${t.slice(2, 5)} ${t.slice(5)}`;
-  if (/^[A-Z]{3}d{3}$/.test(t)) return `${t.slice(0, 3)} ${t.slice(3)}`;
+  const t = p.trim().replace(/\s+/g, ' ');
+  if (/^[A-Z]{2}\d{3}[A-Z]{2}$/.test(t)) return `${t.slice(0, 2)} ${t.slice(2, 5)} ${t.slice(5)}`;
+  if (/^[A-Z]{3}\d{3}$/.test(t)) return `${t.slice(0, 3)} ${t.slice(3)}`;
   return t;
 }
 
 export default function rutas(r) {
-  // Búsqueda unificada: patente (sin espacios ni guiones), nombre o teléfono.
+  // Búsqueda unificada: patente (sin espacios ni guiones), nombre o teléfono. «N.º 5», «Nº 5», «N° 5» o «#5» buscan
+  // el auto de la orden 5 de este taller (como en el listado Taller); un número sin prefijo sigue siendo patente o teléfono.
   r.get('/api/buscar', (ctx) => {
     exigir(ctx.usuario, 'ver.taller');
     const q = texto(ctx.query.q, 80);
     if (q.length < 2) return { vehiculos: [] };
     const qp = normPatente(q), qt = normTexto(q), qd = soloDigitos(q);
+    const orden = qt.match(/^(?:n\s*[.ºª°o]*|#)\s*(\d+)$/);
+    const deOrden = orden ? new Set(todos(ctx.db, 'SELECT vehiculo_id FROM visitas WHERE taller_id = ? AND numero = ?', ctx.taller.id, Number(orden[1])).map((x) => x.vehiculo_id)) : null;
     const filas = todos(ctx.db, `SELECT v.id, v.patente, v.patente_norm, v.marca, v.modelo, v.version_txt, v.anio, v.archivado, c.nombre AS contacto, c.telefono,
       (SELECT MAX(x.ingreso_at) FROM visitas x WHERE x.taller_id = v.taller_id AND x.vehiculo_id = v.id) AS ultima_visita
       FROM vehiculos v LEFT JOIN contactos c ON c.id = v.contacto_id WHERE v.taller_id = ?`, ctx.taller.id);
-    const res = filas.filter((f) =>
+    const res = filas.filter((f) => deOrden ? deOrden.has(f.id) :
       (qp.length >= 2 && f.patente_norm.includes(qp)) ||
       (qt.length >= 2 && (normTexto(f.contacto).includes(qt) || normTexto(`${f.marca || ''} ${f.modelo || ''}`).includes(qt))) ||
       (qd.length >= 4 && soloDigitos(f.telefono).includes(qd))
